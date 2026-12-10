@@ -173,6 +173,8 @@ One request is one plan. jact rewrites, relative to final locations:
 
 jact never parses or rewrites the content of a moved non-Markdown file. A rewrite that leaves the reference text unchanged is not counted.
 
+**Quoted records.** Links, plain paths, and embeds inside parsed blockquotes (including nested quotes and lazy continuation lines) neither block a rename nor get rewritten, even when their old targets no longer exist. Their text stays byte-identical. Human output lists each as `skipped (quoted)` with its note, line, and original reference text; JSON returns a `skipped` array with `path`, `line`, `raw`, and `status: "skipped (quoted)"`. This exception applies only to rename, not validation or citation fixing.
+
 Plain references resolve against the disk before the move, by exact path only. Rename accepts existing files and directories, with or without a trailing slash, and preserves the directory target when a note or directory moves. Rewrites keep trailing slashes, `#anchor` and `:line` suffixes, quotes, backticks, code formatting, and command syntax such as `/goal plan:`. Rename changes path text; it never turns a plain reference into a Markdown link. An already-broken reference that the move does not affect stays unchanged.
 
 Directory paths beginning with `./` or `../` resolve relative to the note. Other relative directory paths try the note folder and scope root. File paths retain both candidate bases; missing or ambiguous affected file references still stop the plan.

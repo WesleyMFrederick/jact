@@ -147,6 +147,62 @@ describe("jact rename CLI", () => {
 		expect(readFileSync(otherTarget, "utf8")).toBe("# Other concept\n");
 	});
 
+	it("Given quoted old paths When a note changes folders Then quotes stay byte-identical and normal links are rewritten", () => {
+		// Given: nested and lazy-continuation lines belong to the quote too.
+		mkdirSync(movedDirectory, { recursive: true });
+		mkdirSync(path.dirname(outgoingTarget), { recursive: true });
+		writeFileSync(outgoingTarget, "# Shared\n");
+		const quoted = [
+			"> USER said: triage/old-page.md",
+			"> [Old](triage/old-page.md)",
+			"lazy continuation: triage/old-page.md",
+			"> > [[triage/old-page]]",
+			"> ![Old](../reference/shared.md)",
+			"> `triage/old-page.md`",
+			"",
+		].join("\r\n");
+		writeFileSync(source, `${quoted}\r\n[Shared](../reference/shared.md)\r\n`);
+
+		// When
+		const result = run([
+			"rename", source, movedDirectory, "--scope", workDir, "--fix",
+		]);
+
+		// Then
+		expect(result.status, result.stderr).toBe(0);
+		expect(result.stdout).toContain("skipped (quoted)");
+		expect(readFileSync(movedDestination, "utf8")).toBe(
+			`${quoted}\r\n[Shared](../../reference/shared.md)\r\n`,
+		);
+	});
+
+	it("Given quoted incoming links When their target is renamed Then only the normal link changes and both modes report skipped quotes", () => {
+		// Given
+		const quoted = "> [Recorded](target/card17-conops.md)\n> target/card17-conops.md\n";
+		writeFileSync(incoming, `${quoted}\n[Current](target/card17-conops.md)\n`);
+
+		// When: preview is read-only; apply uses the same quoted-reference policy.
+		const preview = run(renameArgs());
+		expect(preview.status, preview.stderr).toBe(0);
+		expect(readFileSync(incoming, "utf8")).toBe(`${quoted}\n[Current](target/card17-conops.md)\n`);
+		const result = run(renameArgs("--fix"));
+
+		// Then
+		expect(result.status, result.stderr).toBe(0);
+		for (const output of [preview.stdout, result.stdout]) {
+			expect(JSON.parse(output)).toMatchObject({
+				links: 1,
+				skipped: [
+					{ line: 1, raw: "[Recorded](target/card17-conops.md)", status: "skipped (quoted)" },
+					{ line: 2, raw: "target/card17-conops.md", status: "skipped (quoted)" },
+				],
+			});
+		}
+		expect(readFileSync(incoming, "utf8")).toBe(
+			`${quoted}\n[Current](target/card17-concept-of-operations-ConOps.md)\n`,
+		);
+	});
+
 	it("moves into a directory and updates incoming and outgoing links", () => {
 		mkdirSync(movedDirectory, { recursive: true });
 		mkdirSync(path.dirname(outgoingTarget), { recursive: true });

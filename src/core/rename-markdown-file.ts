@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { homedir } from "node:os";
+import { visitParents } from "unist-util-visit-parents";
 import type { FileCache } from "../FileCache.js";
 import {
 	createFileCache,
@@ -74,6 +75,7 @@ export interface RenameMarkdownFilesResult {
 	directories: string[];
 	links: number;
 	files: RenameFileChange[];
+	skipped: { path: string; line: number; raw: string; status: "skipped (quoted)" }[];
 	backups: string[];
 }
 
@@ -595,6 +597,7 @@ async function planFiles(
 	moved: Map<string, string>,
 	moves: PlannedMove[],
 	scope: string,
+	skipped: RenameMarkdownFilesResult["skipped"],
 ): Promise<PlannedFile[]> {
 	const movedMarkdown = [...moved.keys()].filter((filePath) =>
 		/\.md$/i.test(filePath),
@@ -621,10 +624,29 @@ async function planFiles(
 		const expectedPlainPaths: PlannedFile["expectedPlainPaths"] = [];
 		const content = document.data.content;
 		const starts = lineStarts(content);
-		embeds.push(...brokenEmbeds(document.data.embeds, filePath, moved, scope));
+		const quotes: { start: number; end: number }[] = [];
+		visitParents(document.data.ast, "blockquote", (node) => {
+			if (node.position) {
+				quotes.push({
+					start: node.position.start.line,
+					end: node.position.end.line,
+				});
+			}
+		});
+		const skipQuoted = (line: number, raw: string): boolean => {
+			if (!quotes.some((quote) => line >= quote.start && line <= quote.end))
+				return false;
+			skipped.push({ path: filePath, line, raw, status: "skipped (quoted)" });
+			return true;
+		};
+		embeds.push(...brokenEmbeds(
+			document.data.embeds.filter((embed) => !skipQuoted(embed.line, embed.target)),
+			filePath, moved, scope,
+		));
 
 		for (const link of document.data.links) {
 			if (link.scope !== "cross-document") continue;
+			if (skipQuoted(link.line, link.fullMatch)) continue;
 			const currentTarget = existingTarget(link);
 			const targetMoves = currentTarget !== null && moved.has(currentTarget);
 			if (!targetMoves && !changesDirectory) continue;
@@ -648,6 +670,7 @@ async function planFiles(
 			expectedTargets.push(nextTarget);
 		}
 		for (const reference of findPlainFilePaths(content)) {
+			if (skipQuoted(reference.line, reference.raw)) continue;
 			const resolution = resolvePlainFilePath(reference, filePath, scope, true);
 			const currentTarget =
 				resolution.target === null
@@ -963,7 +986,8 @@ export async function renameMarkdownFiles(
 ): Promise<RenameMarkdownFilesResult> {
 	const canonicalScope = canonicalExisting(scopeFolder);
 	const plan = planMoves(request, scopeFolder, canonicalScope);
-	const plannedFiles = await planFiles(deps, plan.moved, plan.moves, canonicalScope);
+	const skipped: RenameMarkdownFilesResult["skipped"] = [];
+	const plannedFiles = await planFiles(deps, plan.moved, plan.moves, canonicalScope, skipped);
 	const links = plannedFiles.reduce((total, file) => total + file.links, 0);
 	const backups = options.fix
 		? await commitPlan(
@@ -999,6 +1023,10 @@ export async function renameMarkdownFiles(
 				path: plan.reported.get(filePath) ?? filePath,
 				links: fileLinks,
 			})),
+		skipped: skipped.map((reference) => ({
+			...reference,
+			path: plan.reported.get(reference.path) ?? reference.path,
+		})),
 		backups,
 	};
 }
