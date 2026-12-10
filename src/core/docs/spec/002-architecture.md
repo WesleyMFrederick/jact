@@ -105,6 +105,7 @@ Boundary: the scanner parses with the parser's extension set and never writes.
 The rename planner moves Markdown files and folders and rewrites every link and plain path that the move changes. Workflow: [Rename Workflow (`jact rename`)](../../../../docs/spec/006-behavior.md#Rename%20Workflow%20%28%60jact%20rename%60%29).
 
 - **Refuse before write.** A refused plan means jact wrote nothing.
+- **Preserve quoted records.** Parsed blockquotes are excluded from rename reference edits and safety checks. Reference-style links are classified per use, preserving definitions shared with quoted uses under the [rename reference contract](../../../../docs/spec/005-interfaces.md#%60jact%20rename%20%3Csource...%3E%20%3Cdestination%3E%60).
 - **Verified apply.** After the moves, a fresh parser re-reads every rewritten link at its final location.
 - **Rollback.** A failed apply undoes moves, removes new folders, and restores edited files from backups.
 

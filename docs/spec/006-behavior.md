@@ -230,6 +230,10 @@ Rule edits and ordinary fixes share source-offset ranges and apply from the end 
 
 Source selection: an existing path is literal, even with glob characters such as brackets. jact expands only a non-existing glob, to regular files, and applies ignore rules. A glob with no eligible files is refused. Scope comes from the first source.
 
+During reference planning, parsed blockquote ranges are excluded from link edits, plain-path resolution, and embed safety checks. Quoted references are reported as `skipped (quoted)` in preview and apply; no quoted text enters post-rename relationship verification.
+
+For reference-style links, classify each use by its own blockquote range. Keep a definition unchanged if it is quoted or has a quoted use; validate and inline affected ordinary uses instead of changing that shared definition. A quoted use is reported even when its definition is outside the quote.
+
 ```text
 1. Plan moves ── invalid, overlapping, or folder holds a symbolic link ──▶ refuse (exit 1)
    │  resolve each destination with mv rules; collect missing destination folders;

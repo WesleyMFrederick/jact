@@ -468,6 +468,8 @@ Safety:
   Files of any type can be moved. Plain paths keep their prose, inline-code,
   and command formatting, including #anchors and :line suffixes. Missing outgoing
   paths or ambiguous affected paths stop the plan before writing.
+  Links, plain paths, and embeds inside blockquotes are historical quotations:
+  they never block a move or get rewritten, and are reported as skipped (quoted).
   Inline image embeds (![alt](path)) and wiki image embeds
   (![[folder/image.png]]) are not rewritten: a move that would break one is
   refused with exit 1 and no writes. Reference-style images (![picture][pic])
@@ -530,6 +532,9 @@ Exit Codes:
 			);
 			for (const file of result.files) {
 				lines.push(`  ${file.links}  ${file.path}`);
+			}
+			for (const reference of result.skipped) {
+				lines.push(`  ${reference.status}: ${reference.path}:${reference.line} ${reference.raw}`);
 			}
 			if (result.applied) {
 				lines.push(`Backups: ${result.backups.length}`);
