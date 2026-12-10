@@ -53,7 +53,7 @@ export function findPlainFilePaths(content: string): PlainFilePath[] {
 		}
 		return { line: low + 1, column: offset - (lineStarts[low] ?? 0) };
 	};
-	const scan = (node: Node, code: boolean): void => {
+	const scan = (node: Node): void => {
 		const start = node.position?.start.offset;
 		const end = node.position?.end.offset;
 		if (start === undefined || end === undefined) return;
@@ -92,14 +92,14 @@ export function findPlainFilePaths(content: string): PlainFilePath[] {
 			references.push({
 				raw, path: filePath, suffix, start: tokenStart,
 				end: tokenStart + raw.length, ...position,
-				context: code || isCommandLine(lineText) ? "code" : "prose",
+				context: isCommandLine(lineText) ? "code" : "prose",
 			});
 		}
 	};
 	const walk = (node: Node): void => {
 		if (excludedNodes.has(node.type)) return;
-		if (node.type === "text" || node.type === "inlineCode" || node.type === "code") {
-			scan(node, node.type !== "text");
+		if (node.type === "text") {
+			scan(node);
 			return;
 		}
 		if ("children" in node) {

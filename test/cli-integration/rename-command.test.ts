@@ -116,10 +116,10 @@ describe("jact rename CLI", () => {
 			source,
 			destination,
 			applied: false,
-			links: 6,
+			links: 5,
 		});
 		expect(previewResult.files).toEqual([
-			{ path: realpathSync(incoming), links: 6 },
+			{ path: realpathSync(incoming), links: 5 },
 		]);
 		expect(existsSync(destination)).toBe(false);
 		expect(readFileSync(incoming, "utf8")).toBe(originalIncoming);
@@ -127,7 +127,7 @@ describe("jact rename CLI", () => {
 		const applied = run(renameArgs("--fix"));
 		expect(applied.status).toBe(0);
 		const result = JSON.parse(applied.stdout) as RenameMarkdownFilesResult;
-		expect(result).toMatchObject({ applied: true, links: 6 });
+		expect(result).toMatchObject({ applied: true, links: 5 });
 		expect(result.backups).toHaveLength(2);
 		for (const backup of result.backups) expect(existsSync(backup)).toBe(true);
 		expect(existsSync(source)).toBe(false);
@@ -137,11 +137,14 @@ describe("jact rename CLI", () => {
 		);
 		expect(readFileSync(incoming, "utf8")).toBe(
 			originalIncoming
-				.split("target/card17-conops.md")
-				.join("target/card17-concept-of-operations-ConOps.md")
+				.replaceAll("target/card17-conops.md", "target/card17-concept-of-operations-ConOps.md")
 				.replace(
 					"[[target/card17-conops#Overview|ConOps]]",
 					"[[target/card17-concept-of-operations-ConOps#Overview|ConOps]]",
+				)
+				.replace(
+					"`[Code example](target/card17-concept-of-operations-ConOps.md)`",
+					"`[Code example](target/card17-conops.md)`",
 				),
 		);
 		expect(readFileSync(otherTarget, "utf8")).toBe("# Other concept\n");
@@ -169,7 +172,7 @@ describe("jact rename CLI", () => {
 			source,
 			destination: movedDestination,
 			applied: false,
-			links: 9,
+			links: 8,
 		});
 		expect(existsSync(movedDestination)).toBe(false);
 
@@ -440,35 +443,27 @@ describe("jact rename CLI batch moves", () => {
 		{
 			name: "fully escaped prose",
 			example: String.raw`\!\[\[notes/p.png\]\]`,
-			plainPath: false,
 		},
 		{
 			name: "escaped brackets",
 			example: String.raw`!\[\[notes/p.png\]\]`,
-			plainPath: false,
 		},
 		{
 			name: "inline code",
 			example: "`![[notes/p.png]]`",
-			plainPath: true,
 		},
 		{
 			name: "backtick fenced code",
 			example: "```markdown\r\n![[notes/p.png]]\r\n```",
-			plainPath: true,
 		},
 		{
 			name: "tilde fenced code",
 			example: "~~~markdown\r\n![[notes/p.png]]\r\n~~~",
-			plainPath: true,
 		},
 	])(
-		"Given a wiki embed example in $name When moving its mentioned directory Then it does not block the move and exact code paths follow",
-		({ example, plainPath }) => {
+		"Given a wiki embed example in $name When moving its mentioned directory Then it does not block the move and stays unchanged",
+		({ example }) => {
 			const examples = `# Syntax examples\r\n\r\n${example}\r\n`;
-			const expectedExamples = plainPath
-				? examples.replace("notes/p.png", "archive/p.png")
-				: examples;
 			writeTree({
 				"notes/a.md": "# A\n",
 				"notes/p.png": "PNG",
@@ -484,10 +479,10 @@ describe("jact rename CLI batch moves", () => {
 				"archive/a.md": "# A\n",
 				"archive/p.png": "PNG",
 				"index.md": "# Index\n\n[[archive/a.md]]\n\n\\![[archive/a.md]]\n",
-				"examples.md": expectedExamples,
+				"examples.md": examples,
 			});
 			expect(readFileSync(path.join(batchDir, "examples.md"))).toEqual(
-				Buffer.from(expectedExamples),
+				Buffer.from(examples),
 			);
 		},
 	);
@@ -871,7 +866,7 @@ describe("jact rename CLI batch moves", () => {
 		});
 	});
 
-	it("Given a non-Markdown file When previewed and renamed Then plain paths retain code, command and line suffixes", () => {
+	it("Given a non-Markdown file When previewed and renamed Then plain paths follow but inline and fenced code stay unchanged", () => {
 		const note = [
 			"# Guide",
 			"",
@@ -895,7 +890,7 @@ describe("jact rename CLI batch moves", () => {
 		expect(preview.status).toBe(0);
 		expect(JSON.parse(preview.stdout)).toMatchObject({
 			applied: false,
-			links: 5,
+			links: 3,
 			backups: [],
 		});
 		expect(snapshot()).toEqual(before);
@@ -904,7 +899,10 @@ describe("jact rename CLI batch moves", () => {
 
 		expect(applied.status).toBe(0);
 		expect(readFileSync(path.join(batchDir, "docs/note.md"), "utf8")).toBe(
-			note.replaceAll("../data/results.json", "../data/output.json"),
+			note
+				.replace("Read ../data/results.json.", "Read ../data/output.json.")
+				.replace("/goal plan:../data/results.json", "/goal plan:../data/output.json")
+				.replace("[Results](../data/results.json)", "[Results](../data/output.json)"),
 		);
 		expect(readFileSync(path.join(batchDir, "data/output.json"), "utf8")).toBe(
 			"{\"ok\":true}\n",
@@ -921,7 +919,7 @@ describe("jact rename CLI batch moves", () => {
 		const nextTarget = path.join(realpathSync(batchDir), "data/moved.bin");
 		const tilde = `~/${path.relative(homedir(), target)}`;
 		const nextTilde = `~/${path.relative(homedir(), nextTarget)}`;
-		const note = `# Binary\n\n\`${target}:12\`\n\n\`${tilde}\`\n`;
+		const note = `# Binary\n\n${target}:12\n\n${tilde}\n`;
 		const bytes = Buffer.from([0, 255, 128, 10, 0]);
 		writeTree({ "index.md": note, "data/blob.bin": "" });
 		writeFileSync(target, bytes);
@@ -931,7 +929,7 @@ describe("jact rename CLI batch moves", () => {
 		expect(applied.status).toBe(0);
 		expect(readFileSync(nextTarget)).toEqual(bytes);
 		expect(readFileSync(path.join(batchDir, "index.md"), "utf8")).toBe(
-			`# Binary\n\n\`${nextTarget}:12\`\n\n\`${nextTilde}\`\n`,
+			`# Binary\n\n${nextTarget}:12\n\n${nextTilde}\n`,
 		);
 		const result = JSON.parse(applied.stdout) as RenameMarkdownFilesResult;
 		const binaryBackup = result.backups.find((backup) =>
@@ -968,9 +966,8 @@ describe("jact rename CLI batch moves", () => {
 		expect(applied.status).toBe(0);
 		expect(readFileSync(path.join(batchDir, "archive/deep/note.md"), "utf8")).toBe(
 			note
-				.replaceAll("../plans/", "../../plans/")
-				.replaceAll("../data/", "../../data/")
-				.replaceAll("../src/", "../../src/"),
+				.replace("Read ../plans/", "Read ../../plans/")
+				.replace("/goal plan:../plans/", "/goal plan:../../plans/"),
 		);
 		expect(readFileSync(path.join(batchDir, "index.md"), "utf8")).toBe(
 			"Read archive/deep/note.md#Note.\n",
@@ -981,7 +978,7 @@ describe("jact rename CLI batch moves", () => {
 		"Given existing absolute directory paths ending in '%s' When a note moves Then preview and fix preserve their spelling",
 		(slash) => {
 			const directory = path.join(realpathSync(batchDir), "reference");
-			const note = `# Note\n\n\`${directory}${slash}\`\n`;
+			const note = `# Note\n\n${directory}${slash}\n`;
 			writeTree({ "docs/note.md": note, "reference/shared.txt": "shared\n" });
 			const before = snapshot(batchDir, { includeBackups: true });
 
@@ -1000,7 +997,7 @@ describe("jact rename CLI batch moves", () => {
 
 	it("Given relative directory paths When a note moves Then note-relative paths rebase and scope-relative paths retain their base and slash", () => {
 		writeTree({
-			"docs/note.md": "# Note\n\n`../reference` and `../reference/`\n\n`reference/`\n\n`../archive/deep/`\n",
+			"docs/note.md": "# Note\n\n../reference and ../reference/\n\nreference/\n\n../archive/deep/\n",
 			"reference/shared.txt": "shared\n",
 			"archive/deep/keep.txt": "keep\n",
 		});
@@ -1015,16 +1012,16 @@ describe("jact rename CLI batch moves", () => {
 
 		expect(applied.status, applied.stderr).toBe(0);
 		expect(readFileSync(path.join(batchDir, "archive/deep/note.md"), "utf8")).toBe(
-			"# Note\n\n`../../reference` and `../../reference/`\n\n`reference/`\n\n`./`\n",
+			"# Note\n\n../../reference and ../../reference/\n\nreference/\n\n./\n",
 		);
 	});
 
 	it("Given plain references to a moved directory and its empty descendant When previewed and fixed Then incoming and internal directory references follow", () => {
 		const oldDirectory = path.join(realpathSync(batchDir), "notes");
 		const nextDirectory = path.join(realpathSync(batchDir), "archive/deep");
-		const index = `# Index\n\n\`./notes\` and \`notes/\`\n\n\`${oldDirectory}\` and \`${oldDirectory}/\`\n\n\`notes/empty/\`\n`;
+		const index = `# Index\n\n./notes and notes/\n\n${oldDirectory} and ${oldDirectory}/\n\nnotes/empty/\n`;
 		writeTree({
-			"notes/one.md": "# One\n\n`./empty/`\n\n`../reference/`\n",
+			"notes/one.md": "# One\n\n./empty/\n\n../reference/\n",
 			"reference/shared.txt": "shared\n",
 			"index.md": index,
 		});
@@ -1040,10 +1037,10 @@ describe("jact rename CLI batch moves", () => {
 
 		expect(applied.status, applied.stderr).toBe(0);
 		expect(readFileSync(path.join(batchDir, "index.md"), "utf8")).toBe(
-			`# Index\n\n\`./archive/deep\` and \`archive/deep/\`\n\n\`${nextDirectory}\` and \`${nextDirectory}/\`\n\n\`archive/deep/empty/\`\n`,
+			`# Index\n\n./archive/deep and archive/deep/\n\n${nextDirectory} and ${nextDirectory}/\n\narchive/deep/empty/\n`,
 		);
 		expect(readFileSync(path.join(nextDirectory, "one.md"), "utf8")).toBe(
-			"# One\n\n`./empty/`\n\n`../../reference/`\n",
+			"# One\n\n./empty/\n\n../../reference/\n",
 		);
 		expect(readdirSync(path.join(nextDirectory, "empty"))).toEqual([]);
 	});
@@ -1085,7 +1082,7 @@ describe("jact rename CLI batch moves", () => {
 		"Given a directory reference shortened to $name When previewed and fixed Then its target remains detectable",
 		({ note, args, noteAfter, directoryAfter, expected }) => {
 			writeTree({
-				[note]: "# Index\n\n`docs/guides`\n",
+				[note]: "# Index\n\ndocs/guides\n",
 				"docs/guides/keep.txt": "keep\n",
 			});
 			const before = snapshot(batchDir, { includeBackups: true });
@@ -1099,7 +1096,7 @@ describe("jact rename CLI batch moves", () => {
 
 			expect(applied.status, applied.stderr).toBe(0);
 			expect(readFileSync(path.join(batchDir, noteAfter), "utf8")).toBe(
-				`# Index\n\n\`${expected}\`\n`,
+				`# Index\n\n${expected}\n`,
 			);
 			expect(
 				readFileSync(path.join(batchDir, directoryAfter, "keep.txt"), "utf8"),
@@ -1113,7 +1110,7 @@ describe("jact rename CLI batch moves", () => {
 			writeTree({
 				"data/reference/a.txt": "scope\n",
 				"docs/data/reference/b.txt": "note\n",
-				"docs/note.md": `# Note\n\n\`data/reference${slash}\`\n`,
+				"docs/note.md": `# Note\n\ndata/reference${slash}\n`,
 			});
 			const before = snapshot(batchDir, { includeBackups: true });
 
@@ -1127,25 +1124,26 @@ describe("jact rename CLI batch moves", () => {
 		},
 	);
 
-	it("Given a missing outgoing directory path When its note moves Then preview and fix refuse before writes", () => {
-		writeTree({ "docs/note.md": "# Note\n\n`../missing/`\n" });
+	it("Given a missing outgoing directory token When its note moves Then preview and fix warn without refusing", () => {
+		writeTree({ "docs/note.md": "# Note\n\n../missing/\n" });
 		const before = snapshot(batchDir, { includeBackups: true });
 
-		for (const extra of [[], ["--fix"]]) {
-			const result = runBatch(["docs/note.md", "archive/note.md", ...extra]);
+		const preview = runBatch(["docs/note.md", "archive/note.md"]);
+		expect(preview.status).toBe(0);
+		expect(preview.stderr).toContain("WARNING:");
+		expect(preview.stderr).toContain("../missing/");
+		expect(snapshot(batchDir, { includeBackups: true })).toEqual(before);
 
-			expect(result.status).toBe(1);
-			expect(result.stderr).toContain("does not resolve");
-			expect(result.stderr).toContain("../missing/");
-			expect(snapshot(batchDir, { includeBackups: true })).toEqual(before);
-		}
+		const applied = runBatch(["docs/note.md", "archive/note.md", "--fix"]);
+		expect(applied.status).toBe(0);
+		expect(readFileSync(path.join(batchDir, "archive/note.md"), "utf8")).toBe("# Note\n\n../missing/\n");
 	});
 
 	it("Given Markdown and data sources When moved as one batch Then between-file plain references remain usable", () => {
 		writeTree({
-			"note.md": "# Note\n\n`./results.json:3`\n",
+			"note.md": "# Note\n\n./results.json:3\n",
 			"results.json": "{\"value\":3}\n",
-			"index.md": "Read note.md#Note and `results.json`.\n",
+			"index.md": "Read note.md#Note and results.json.\n",
 		});
 
 		const applied = runBatch(["note.md", "results.json", "archive/deep/", "--fix"]);
@@ -1154,28 +1152,28 @@ describe("jact rename CLI batch moves", () => {
 		expect(snapshot()).toEqual({
 			"archive/": null,
 			"archive/deep/": null,
-			"archive/deep/note.md": "# Note\n\n`./results.json:3`\n",
+			"archive/deep/note.md": "# Note\n\n./results.json:3\n",
 			"archive/deep/results.json": "{\"value\":3}\n",
-			"index.md": "Read archive/deep/note.md#Note and `archive/deep/results.json`.\n",
+			"index.md": "Read archive/deep/note.md#Note and archive/deep/results.json.\n",
 		});
 	});
 
 	it("Given a directory with Markdown and data When moved Then incoming and outgoing plain paths follow the whole tree", () => {
 		writeTree({
-			"notes/one.md": "# One\n\n`sub/results.json:7`\n\nRead ../ref/plan.md#Overview.\n",
+			"notes/one.md": "# One\n\nsub/results.json:7\n\nRead ../ref/plan.md#Overview.\n",
 			"notes/sub/results.json": "{}\n",
 			"ref/plan.md": "# Overview\n",
-			"index.md": "Read notes/one.md#One and `notes/sub/results.json`.\n",
+			"index.md": "Read notes/one.md#One and notes/sub/results.json.\n",
 		});
 
 		const applied = runBatch(["notes", "archive/notes", "--fix"]);
 
 		expect(applied.status).toBe(0);
 		expect(readFileSync(path.join(batchDir, "archive/notes/one.md"), "utf8")).toBe(
-			"# One\n\n`sub/results.json:7`\n\nRead ../../ref/plan.md#Overview.\n",
+			"# One\n\nsub/results.json:7\n\nRead ../../ref/plan.md#Overview.\n",
 		);
 		expect(readFileSync(path.join(batchDir, "index.md"), "utf8")).toBe(
-			"Read archive/notes/one.md#One and `archive/notes/sub/results.json`.\n",
+			"Read archive/notes/one.md#One and archive/notes/sub/results.json.\n",
 		);
 		expect(readFileSync(path.join(batchDir, "archive/notes/sub/results.json"), "utf8"))
 			.toBe("{}\n");
@@ -1186,7 +1184,7 @@ describe("jact rename CLI batch moves", () => {
 			".gitignore": "src/ignored.ts\n",
 			"src/tool.ts": "tool\n",
 			"src/ignored.ts": "ignored\n",
-			"index.md": "`src/tool.ts:12`\n",
+			"index.md": "src/tool.ts:12\n",
 		});
 
 		const applied = runBatch(["src/*.ts", "archive", "--fix"]);
@@ -1194,7 +1192,7 @@ describe("jact rename CLI batch moves", () => {
 		expect(applied.status).toBe(0);
 		expect(readFileSync(path.join(batchDir, "archive/tool.ts"), "utf8")).toBe("tool\n");
 		expect(readFileSync(path.join(batchDir, "src/ignored.ts"), "utf8")).toBe("ignored\n");
-		expect(readFileSync(path.join(batchDir, "index.md"), "utf8")).toBe("`archive/tool.ts:12`\n");
+		expect(readFileSync(path.join(batchDir, "index.md"), "utf8")).toBe("archive/tool.ts:12\n");
 	});
 
 	it("Given URLs, patterns and templates When a real target is renamed Then excluded text and unrelated broken paths stay unchanged", () => {
@@ -1235,26 +1233,55 @@ describe("jact rename CLI batch moves", () => {
 		expect(snapshot()).toEqual(before);
 	});
 
-	it("Given a missing outgoing plain path When its Markdown note changes folders Then preview and apply refuse before writing", () => {
-		writeTree({
-			"docs/note.md": "# Note\n\n`../data/missing.json:12`\n",
-		});
+	it.each([
+		["slash-separated prose", "The win/loss ratio."],
+		["a system name", "The OS/360 system."],
+		["a dotted category", "Category cs.CL."],
+		["a bare domain", "Visit 1kpapers.com."],
+		["an inline-code path", "`research/flow-12-item-status-experiment.md`"],
+		["an inline-code path with a space", "`research/item status.md`"],
+		["a fenced-code path", "```md\nresearch/flow-12-item-status-experiment.md\n```"],
+	])("Given %s When its note moves Then preview and apply preserve it without refusing", (_name, token) => {
+		const note = `# Note\n\n${token}\n`;
+		writeTree({ "docs/note.md": note });
 		const before = snapshot();
-
-		for (const extra of [[], ["--fix"]]) {
-			const result = runBatch(["docs/note.md", "archive/note.md", ...extra]);
-
-			expect(result.status).toBe(1);
-			expect(result.stderr).toContain("does not resolve");
-			expect(result.stderr).toContain("../data/missing.json:12");
-			expect(snapshot()).toEqual(before);
+		const preview = runBatch(["docs/note.md", "archive/note.md"]);
+		expect(preview.status, preview.stderr).toBe(0);
+		expect(snapshot()).toEqual(before);
+		const warnings = JSON.parse(preview.stdout).warnings as string[];
+		if (token.includes("`")) {
+			expect(warnings).toEqual([]);
+			expect(preview.stderr).toBe("");
+		} else {
+			expect(warnings).toEqual([expect.stringContaining("does not resolve; left unchanged")]);
+			expect(preview.stderr).toContain("WARNING:");
 		}
+
+		const applied = runBatch(["docs/note.md", "archive/note.md", "--fix"]);
+		expect(applied.status, applied.stderr).toBe(0);
+		expect(existsSync(path.join(batchDir, "docs/note.md"))).toBe(false);
+		expect(readFileSync(path.join(batchDir, "archive/note.md"), "utf8")).toBe(note);
 	});
+
+	it.each(["[Missing](missing.md)", "[[missing/file.md]]"])(
+		"Given a real broken link %s When its note moves Then preview and apply refuse without writes",
+		(link) => {
+			writeTree({ "docs/note.md": `# Note\n\n${link}\n` });
+			const before = snapshot();
+			for (const extra of [[], ["--fix"]]) {
+				const result = runBatch(["docs/note.md", "archive/note.md", ...extra]);
+				expect(result.status).toBe(1);
+				expect(result.stderr).toContain("outgoing link");
+				expect(result.stderr).toContain("does not resolve");
+				expect(snapshot()).toEqual(before);
+			}
+		},
+	);
 
 	it("Given an edited plain reference corrupted after a move When verification runs Then the move and note changes roll back", () => {
 		writeTree({
 			"data/results.json": "{}\n",
-			"index.md": "`data/results.json:12`\n",
+			"index.md": "data/results.json:12\n",
 		});
 		const before = snapshot();
 		const fault = `
@@ -1265,7 +1292,7 @@ describe("jact rename CLI batch moves", () => {
 			fs.renameSync = (from, to) => {
 				const result = rename(from, to);
 				if (from === path.join(process.cwd(), "data/results.json")) {
-					fs.writeFileSync(path.join(process.cwd(), "index.md"), "\`missing.json:12\`\\n");
+					fs.writeFileSync(path.join(process.cwd(), "index.md"), "missing.json:12\\n");
 				}
 				return result;
 			};
@@ -1449,12 +1476,12 @@ describe("jact rename CLI batch moves", () => {
 	it.each([false, true])(
 		"Given ignored incoming notes When renamed with allow-gitignore=%s Then discovery respects ignore policy",
 		(allowGitignore) => {
-			const oldReference = "`../data/results.json:12`\n";
+			const oldReference = "../data/results.json:12\n";
 			writeTree({
 				".gitignore": "ignored/\n",
 				".jactignore": "excluded/\n",
 				"data/results.json": "{}\n",
-				"index.md": "`data/results.json`\n",
+				"index.md": "data/results.json\n",
 				"ignored/note.md": oldReference,
 				"excluded/note.md": oldReference,
 				"node_modules/note.md": oldReference,
@@ -1469,10 +1496,10 @@ describe("jact rename CLI batch moves", () => {
 
 			expect(applied.status).toBe(0);
 			expect(readFileSync(path.join(batchDir, "index.md"), "utf8")).toBe(
-				"`data/output.json`\n",
+				"data/output.json\n",
 			);
 			expect(readFileSync(path.join(batchDir, "ignored/note.md"), "utf8")).toBe(
-				allowGitignore ? "`../data/output.json:12`\n" : oldReference,
+				allowGitignore ? "../data/output.json:12\n" : oldReference,
 			);
 			for (const untouched of ["excluded/note.md", "node_modules/note.md"]) {
 				expect(readFileSync(path.join(batchDir, untouched), "utf8")).toBe(

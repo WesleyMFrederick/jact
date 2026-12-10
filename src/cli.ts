@@ -465,9 +465,10 @@ Safety:
   best-effort: every completed move, created directory, and edited file gets a
   recovery attempt. Recovery errors do not stop remaining steps; errors and
   retained backup paths are reported for manual recovery, and the command exits 2.
-  Files of any type can be moved. Plain paths keep their prose, inline-code,
-  and command formatting, including #anchors and :line suffixes. Missing outgoing
-  paths or ambiguous affected paths stop the plan before writing.
+  Files of any type can be moved. Resolved plain paths keep their prose and
+  unmarked command formatting, including #anchors and :line suffixes. Inline
+  and fenced code are ignored. Unresolved plain tokens warn and stay unchanged;
+  broken outgoing links or ambiguous affected paths stop the plan before writing.
   Inline image embeds (![alt](path)) and wiki image embeds
   (![[folder/image.png]]) are not rewritten: a move that would break one is
   refused with exit 1 and no writes. Reference-style images (![picture][pic])
@@ -496,6 +497,7 @@ Exit Codes:
 		const manager = new JactCli();
 		try {
 			const result = await manager.rename(sources, destination, options);
+			for (const warning of result.warnings) console.error(`WARNING: ${warning}`);
 			if (options.json) {
 				console.log(JSON.stringify(result, null, 2));
 				return;

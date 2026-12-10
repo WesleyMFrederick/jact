@@ -37,4 +37,4 @@ Every capability below ships in this checkout.
 
 ## Plain Paths in Commands
 
-A move rewrites plain paths in prose and in commands; `--fix` converts only prose paths. A command line, including an unmarked line that looks like a command, keeps its runnable plain-path text. `jact rename` still updates the path inside it.
+A move rewrites resolved plain paths in prose and in unmarked commands; `--fix` converts only prose paths. A command line, including an unmarked line that looks like a command, keeps its runnable plain-path text. Inline and fenced code are skipped entirely. Unresolved plain tokens warn rather than refuse a move; real links keep the [rename safeguards](005-interfaces.md#%60jact%20rename%20%3Csource...%3E%20%3Cdestination%3E%60).

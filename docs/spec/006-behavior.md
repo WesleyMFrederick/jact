@@ -45,12 +45,12 @@ The disable directive is the exact comment `<!-- jact-validate-disable -->` as t
 
 ### Plain File Paths
 
-The plain path scanner finds file paths written as text or code. Only `--fix` (prose `.md` conversion) and `jact rename` use it; validation never does. The scanner reads prose, inline code, and code blocks from the parsed tree. It skips links, reference definitions, wiki links, citations, images, HTML, YAML, Obsidian comments, URLs, globs, and template paths.
+The plain path scanner finds file paths written as text. Only `--fix` (prose `.md` conversion) and `jact rename` use it; validation never does. The scanner reads text nodes from the parsed tree. It skips inline code, fenced and indented code blocks, links, reference definitions, wiki links, citations, images, HTML, YAML, Obsidian comments, URLs, globs, and template paths.
 
 | Rule | Behavior |
 |---|---|
 | Shape | A bare filename needs an extension. Slash, absolute, and `~/` paths also match. An optional `#anchor` or `:line` suffix follows the path. |
-| Edit span | Only the path and suffix. Enclosing quotes, backticks, and fences stay outside. |
+| Edit span | Only the plain-text path and suffix. Enclosing quotes stay outside. |
 | `/goal` | The command verb is not a path; its path operands are. |
 | Resolution | Exact existing files only, relative to the note and the scope root. Absolute paths use their own location; `~/` expands from the home folder. Folders are not targets. |
 | Outcome | One distinct file resolves. Two distinct files are ambiguous. None is unresolved. jact does no filename search or fuzzy match. |
@@ -58,7 +58,7 @@ The plain path scanner finds file paths written as text or code. Only `--fix` (p
 `--fix` converts only resolved prose `.md` references to Markdown links, with a destination relative to the note:
 
 - The link keeps an `#anchor` in its text and destination. It keeps a line suffix (`:12`, `:L12-L14`) in its text only.
-- Non-Markdown paths, inline code, code blocks, `/goal` commands, shell-prompt lines, and unmarked lowercase command-shaped lines stay plain, so commands stay usable. `jact rename` still rewrites their file targets.
+- Non-Markdown paths, inline code, code blocks, `/goal` commands, shell-prompt lines, and unmarked lowercase command-shaped lines stay plain, so commands stay usable. `jact rename` rewrites resolved plain paths outside code only.
 - Missing and ambiguous references stay unchanged and unreported, because plain text may not be a path.
 - With no resolvable scope, `--fix` skips plain-path conversion.
 
@@ -250,9 +250,11 @@ Source selection: an existing path is literal, even with glob characters such as
 
 Step 2 refuses the whole plan before any write when:
 
-- a moved file's outgoing link, or one of its plain paths, does not resolve or is ambiguous;
+- a moved file's outgoing link does not resolve, or an affected plain path has multiple existing targets;
 - a note whose reference text would change is physically outside the canonical scope, including another Windows drive or an unrelated network root;
 - the moves would break an image embed, which is outside the link model.
+
+Unresolved plain tokens in notes changing folders produce warnings and stay unchanged, without refusing the move. Code is never scanned for rename references. See the [rename reference contract](005-interfaces.md#%60jact%20rename%20%3Csource...%3E%20%3Cdestination%3E%60).
 
 Reference discovery follows internal directory symlinks but skips directory shortcuts whose real target leaves scope. Each real directory is scanned once; special entries are not indexed. Regular-file shortcuts remain discoverable, with the physical containment check applied before edits. Reference-style images such as `![picture][pic]` use parsed definitions such as `[pic]: notes/p.png`, which follow the link-rewrite rules.
 
