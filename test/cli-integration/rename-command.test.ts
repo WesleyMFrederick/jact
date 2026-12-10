@@ -203,6 +203,108 @@ describe("jact rename CLI", () => {
 		);
 	});
 
+	it.each([
+		["[Live][shared]", "[Live]"],
+		["[shared][]", "[shared]"],
+		["[shared]", "[shared]"],
+		["![Live][shared]", "![Live]"],
+	])("Given a quoted definition and ordinary %s When moved Then only that use is inlined and the quoted bytes stay unchanged", (usage, label) => {
+		// Given
+		mkdirSync(movedDirectory, { recursive: true });
+		mkdirSync(path.dirname(outgoingTarget), { recursive: true });
+		writeFileSync(outgoingTarget, "# Shared\n");
+		const quoted = '> [shared]: ../reference/shared.md#Shared "A title"\n>\n> [Recorded][shared]\n';
+		writeFileSync(source, `${quoted}\n${usage}\n`);
+
+		// When
+		const preview = run(["rename", source, movedDirectory, "--scope", workDir, "--json"]);
+		expect(preview.status, preview.stderr).toBe(0);
+		expect(readFileSync(source, "utf8")).toBe(`${quoted}\n${usage}\n`);
+		const applied = run(["rename", source, movedDirectory, "--scope", workDir, "--json", "--fix"]);
+
+		// Then
+		expect(applied.status, applied.stderr).toBe(0);
+		expect(readFileSync(movedDestination, "utf8")).toBe(
+			`${quoted}\n${label}(../../reference/shared.md#Shared "A title")\n`,
+		);
+		expect(JSON.parse(applied.stdout).skipped).toEqual(expect.arrayContaining([
+			expect.objectContaining({ line: 3, raw: "[Recorded][shared]", status: "skipped (quoted)" }),
+		]));
+	});
+
+	it("Given quoted and ordinary uses of an unquoted definition When moved Then the shared definition and quote stay unchanged and the ordinary use follows", () => {
+		// Given
+		mkdirSync(movedDirectory, { recursive: true });
+		mkdirSync(path.dirname(outgoingTarget), { recursive: true });
+		writeFileSync(outgoingTarget, "# Shared\n");
+		const quoted = "> [Recorded][shared]\n";
+		const definition = "[shared]: ../reference/shared.md\n";
+		writeFileSync(source, `${quoted}\n${definition}\n[Live][shared]\n`);
+
+		// When
+		const applied = run(["rename", source, movedDirectory, "--scope", workDir, "--json", "--fix"]);
+
+		// Then
+		expect(applied.status, applied.stderr).toBe(0);
+		expect(readFileSync(movedDestination, "utf8")).toBe(
+			`${quoted}\n${definition}\n[Live](../../reference/shared.md)\n`,
+		);
+		expect(JSON.parse(applied.stdout).skipped).toEqual(expect.arrayContaining([
+			expect.objectContaining({ line: 1, raw: "[Recorded][shared]", status: "skipped (quoted)" }),
+		]));
+	});
+
+	it("Given a quoted broken definition used outside the quote When previewed or applied Then the ordinary broken use refuses without writing", () => {
+		// Given
+		const original = "> [shared]: ../missing.md\n\n[Broken outside][shared]\n";
+		writeFileSync(source, original);
+
+		// When / Then
+		for (const flags of [[], ["--fix"]]) {
+			const result = run(["rename", source, movedDirectory, "--scope", workDir, ...flags]);
+			expect(result.status, result.stderr).toBe(1);
+			expect(result.stderr).toContain("outgoing link at line 3 does not resolve");
+			expect(readFileSync(source, "utf8")).toBe(original);
+			expect(existsSync(movedDestination)).toBe(false);
+			expect(readdirSync(path.dirname(source))).toEqual([path.basename(source)]);
+		}
+	});
+
+	it("Given only quoted uses of a broken unquoted definition When moved Then the quoted use is reported and does not block", () => {
+		// Given
+		const original = "> [Recorded][shared]\n\n[shared]: ../missing.md\n";
+		mkdirSync(movedDirectory, { recursive: true });
+		writeFileSync(source, original);
+
+		// When
+		const result = run(["rename", source, movedDirectory, "--scope", workDir, "--json", "--fix"]);
+
+		// Then
+		expect(result.status, result.stderr).toBe(0);
+		expect(readFileSync(movedDestination, "utf8")).toBe(original);
+		expect(JSON.parse(result.stdout).skipped).toEqual(expect.arrayContaining([
+			expect.objectContaining({ line: 1, raw: "[Recorded][shared]", status: "skipped (quoted)" }),
+		]));
+	});
+
+	it("Given a quoted incoming definition used outside the quote When its target is renamed Then the ordinary use follows and the quote stays unchanged", () => {
+		// Given
+		const quoted = "> [shared]: target/card17-conops.md\n>\n> [Recorded][shared]\n";
+		writeFileSync(incoming, `${quoted}\n[Current][shared]\n`);
+
+		// When
+		const result = run(renameArgs("--fix"));
+
+		// Then
+		expect(result.status, result.stderr).toBe(0);
+		expect(readFileSync(incoming, "utf8")).toBe(
+			`${quoted}\n[Current](target/card17-concept-of-operations-ConOps.md)\n`,
+		);
+		expect(JSON.parse(result.stdout).skipped).toEqual(expect.arrayContaining([
+			expect.objectContaining({ line: 3, raw: "[Recorded][shared]", status: "skipped (quoted)" }),
+		]));
+	});
+
 	it("moves into a directory and updates incoming and outgoing links", () => {
 		mkdirSync(movedDirectory, { recursive: true });
 		mkdirSync(path.dirname(outgoingTarget), { recursive: true });

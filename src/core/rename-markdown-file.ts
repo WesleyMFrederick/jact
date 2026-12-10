@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { homedir } from "node:os";
+import type { Definition, ImageReference, LinkReference } from "mdast";
 import { visitParents } from "unist-util-visit-parents";
 import type { FileCache } from "../FileCache.js";
 import {
@@ -96,6 +97,7 @@ interface PlannedFile extends RenameFileChange {
 	original: string;
 	updated: string;
 	expectedTargets: string[];
+	expectedEmbeds: string[];
 	expectedPlainPaths: {
 		start: number;
 		raw: string;
@@ -221,6 +223,22 @@ function rewriteLink(
 	}
 	const start = destinationStart(link, rawPath);
 	return `${link.fullMatch.slice(0, start)}${rewrittenRawPath(link, rawPath, target, sourceAfterMove)}${link.fullMatch.slice(start + rawPath.length)}`;
+}
+
+/** Expand only an ordinary use when changing its shared definition would alter a quote. */
+function inlineReference(
+	node: LinkReference | ImageReference,
+	content: string,
+	destination: string,
+	title: string | null | undefined,
+): string {
+	const raw = content.slice(node.position?.start.offset, node.position?.end.offset);
+	const suffixLength = node.referenceType === "full"
+		? (/\[(?:[^\\[\]]|\\.)*\]$/s.exec(raw)?.[0].length ?? 0)
+		: node.referenceType === "collapsed" ? 2 : 0;
+	const text = raw.slice(0, raw.length - suffixLength).trimEnd();
+	const escapedTitle = title == null ? "" : ` "${title.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+	return `${text}(${destination}${escapedTitle})`;
 }
 
 function lineStarts(content: string): number[] {
@@ -621,6 +639,7 @@ async function planFiles(
 			path.dirname(sourceAfterMove) !== path.dirname(filePath);
 		const edits: TextEdit[] = [];
 		const expectedTargets: string[] = [];
+		const expectedEmbeds: string[] = [];
 		const expectedPlainPaths: PlannedFile["expectedPlainPaths"] = [];
 		const content = document.data.content;
 		const starts = lineStarts(content);
@@ -633,9 +652,10 @@ async function planFiles(
 				});
 			}
 		});
+		const isQuoted = (line: number): boolean =>
+			quotes.some((quote) => line >= quote.start && line <= quote.end);
 		const skipQuoted = (line: number, raw: string): boolean => {
-			if (!quotes.some((quote) => line >= quote.start && line <= quote.end))
-				return false;
+			if (!isQuoted(line)) return false;
 			skipped.push({ path: filePath, line, raw, status: "skipped (quoted)" });
 			return true;
 		};
@@ -643,9 +663,65 @@ async function planFiles(
 			document.data.embeds.filter((embed) => !skipQuoted(embed.line, embed.target)),
 			filePath, moved, scope,
 		));
+		const definitions = new Map<string, Definition>();
+		visitParents(document.data.ast, "definition", (node) => {
+			if (!definitions.has(node.identifier)) definitions.set(node.identifier, node);
+		});
+		const usages = new Map<string, (LinkReference | ImageReference)[]>();
+		visitParents(document.data.ast, ["linkReference", "imageReference"], (node) => {
+			if (node.type !== "linkReference" && node.type !== "imageReference") return;
+			const references = usages.get(node.identifier) ?? [];
+			references.push(node);
+			usages.set(node.identifier, references);
+		});
+		const protectedDefinitions = new Map<string, Definition>();
+		for (const [identifier, node] of definitions) {
+			if (node.position && (
+				isQuoted(node.position.start.line) ||
+				usages.get(identifier)?.some((usage) => isQuoted(usage.position?.start.line ?? 0))
+			)) {
+				protectedDefinitions.set(`${node.position.start.line}:${node.position.start.column - 1}`, node);
+			}
+		}
 
 		for (const link of document.data.links) {
 			if (link.scope !== "cross-document") continue;
+			const definition = link.markdownForm === "definition"
+				? protectedDefinitions.get(`${link.line}:${link.column}`)
+				: undefined;
+			if (definition) {
+				skipQuoted(link.line, link.fullMatch);
+				for (const usage of usages.get(definition.identifier) ?? []) {
+					const position = usage.position;
+					if (!position || position.start.offset === undefined || position.end.offset === undefined)
+						continue;
+					const raw = content.slice(position.start.offset, position.end.offset);
+					if (skipQuoted(position.start.line, raw)) continue;
+					const currentTarget = existingTarget(link);
+					if (!changesDirectory && (currentTarget === null || !moved.has(currentTarget)))
+						continue;
+					if (currentTarget === null) {
+						throw new RenameValidationError(
+							`Cannot safely move ${filePath}: outgoing link at line ${position.start.line} does not resolve. No files were changed.`,
+						);
+					}
+					const rawPath = link.target.path.raw;
+					if (rawPath === null) continue;
+					const nextTarget = moved.get(currentTarget) ?? currentTarget;
+					const destination = rewrittenRawPath(link, rawPath, nextTarget, sourceAfterMove) +
+						definition.url.slice(rawPath.length);
+					if (destination === definition.url) continue;
+					const inlineDestination = destination.replace(/[<>()\s"\\]/g, (character) => encodeURIComponent(character));
+					edits.push({
+						start: position.start.offset,
+						end: position.end.offset,
+						replacement: inlineReference(usage, content, inlineDestination, definition.title),
+					});
+					if (usage.type === "imageReference") expectedEmbeds.push(inlineDestination);
+					else expectedTargets.push(nextTarget);
+				}
+				continue;
+			}
 			if (skipQuoted(link.line, link.fullMatch)) continue;
 			const currentTarget = existingTarget(link);
 			const targetMoves = currentTarget !== null && moved.has(currentTarget);
@@ -746,6 +822,7 @@ async function planFiles(
 			original: content,
 			updated: applyEdits(content, edits, filePath),
 			expectedTargets,
+			expectedEmbeds,
 			expectedPlainPaths,
 		});
 	}
@@ -823,6 +900,11 @@ async function verifyRelationships(
 				throw new Error(
 					`Post-rename verification failed in ${finalPath}: expected ${expected} updated link(s) to ${target}, found ${actual}`,
 				);
+			}
+		}
+		for (const expected of file.expectedEmbeds) {
+			if (!document.data.embeds.some((embed) => embed.kind === "markdown" && embed.target === expected)) {
+				throw new Error(`Post-rename verification failed in ${finalPath}: missing updated image ${expected}`);
 			}
 		}
 		const plainPaths = new Map(

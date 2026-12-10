@@ -83,4 +83,4 @@ Each row records one version of this module spec.
 | 2.0.0 | 2026-10-14: Replaced the unchanged-note overwrite claim with recoverable displacement and exclusive installation; persistent recovery retains late editor saves, including writes through old descriptors |
 | 2.1.0 | 2026-10-23: Rename resolves existing directory references with and without trailing slashes and preserves their targets across moves |
 | 2.1.1 | 2026-11-19: Vision and architecture name the vault link fixer as a write path and the rule layer as a component, matching this quick reference |
-| 2.2.0 | 2026-12-09: Rename preserves quoted records and reports skipped blockquote references without resolving or rewriting them |
+| 2.2.0 | 2026-12-09: Rename preserves quoted records and reports skipped blockquote references per use; ordinary uses of a protected definition retain validation and target-preserving rewrites |
