@@ -4,7 +4,7 @@ verified_by: agent
 ---
 # jact Living Specification
 
-**Version:** 1.1.0
+**Version:** 1.2.0
 **Date:** 2026-10-07
 **Status:** Draft — In Progress
 
@@ -87,5 +87,6 @@ This specification is the **canonical source of truth** for how jact is designed
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.2.0 | 2026-12-09 | Rename skips code and warns on unresolved plain tokens instead of refusing; real-link safeguards remain |
 | 1.1.0 | 2026-10-07 | Aligned to code; removed internal code names to reduce drift; added the contracts-not-code rule and module spec pointers |
 | 1.0.0-draft | 2026-07-01 | Initial living spec, replacing `design-docs/component-guides/` |

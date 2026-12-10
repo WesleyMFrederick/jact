@@ -173,9 +173,9 @@ One request is one plan. jact rewrites, relative to final locations:
 
 jact never parses or rewrites the content of a moved non-Markdown file. A rewrite that leaves the reference text unchanged is not counted.
 
-Plain references resolve against the disk before the move, by exact path only. Rename accepts existing files and directories, with or without a trailing slash, and preserves the directory target when a note or directory moves. Rewrites keep trailing slashes, `#anchor` and `:line` suffixes, quotes, backticks, code formatting, and command syntax such as `/goal plan:`. Rename changes path text; it never turns a plain reference into a Markdown link. An already-broken reference that the move does not affect stays unchanged.
+Plain references resolve against the disk before the move, by exact path only. Rename accepts existing files and directories, with or without a trailing slash, and preserves the directory target when a note or directory moves. Rewrites keep trailing slashes, `#anchor` and `:line` suffixes, quotes, and unmarked command syntax such as `/goal plan:`. Rename changes path text; it never turns a plain reference into a Markdown link. Inline code and fenced code are skipped entirely, even when their paths exist. Unresolved plain tokens in notes changing folders warn and stay unchanged; ordinary prose is not evidence of a broken link.
 
-Directory paths beginning with `./` or `../` resolve relative to the note. Other relative directory paths try the note folder and scope root. File paths retain both candidate bases; missing or ambiguous affected file references still stop the plan.
+Directory paths beginning with `./` or `../` resolve relative to the note. Other relative directory paths try the note folder and scope root. File paths retain both candidate bases; ambiguous affected references still stop the plan. Real Markdown links and wikilinks retain their existing rewrite and refusal rules.
 
 If a rewritten directory path becomes a single name, `.` or `..`, rename adds a trailing `/` so it remains recognizable as a path.
 
@@ -202,7 +202,7 @@ jact refuses the plan with exit `1` and writes nothing when:
 - a glob matches no eligible files
 - a destination exists, leaves scope, equals its source, or two sources map to one destination
 - a directory would move into itself, a source sits inside a directory source, or a destination sits inside a moved directory
-- a moved note has an outgoing link or selected plain path with no single resolved target
+- a moved note has an unresolved outgoing link, or an affected plain path has multiple existing targets
 - a note that needs a reference edit resolves physically outside scope, including through a symlink
 - a move would break an image embed
 
@@ -224,6 +224,7 @@ Reference search follows directory symlinks only when their real target stays in
 - `links` — total rewritten references
 - `files` — `path` at its final location and its `links` count
 - `backups` — backup file paths
+- `warnings` — unresolved plain tokens left unchanged, with note path and line; also printed to standard error in human and JSON modes
 - `source`, `destination` — only for a single file source without a glob
 
 Human output for a single file prints `Source:` and `Destination:` lines; a batch prints a `Moves:` list.

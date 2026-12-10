@@ -75,6 +75,7 @@ export interface RenameMarkdownFilesResult {
 	links: number;
 	files: RenameFileChange[];
 	backups: string[];
+	warnings: string[];
 }
 
 export class RenameValidationError extends Error {
@@ -595,6 +596,7 @@ async function planFiles(
 	moved: Map<string, string>,
 	moves: PlannedMove[],
 	scope: string,
+	warnings: string[],
 ): Promise<PlannedFile[]> {
 	const movedMarkdown = [...moved.keys()].filter((filePath) =>
 		/\.md$/i.test(filePath),
@@ -649,6 +651,14 @@ async function planFiles(
 		}
 		for (const reference of findPlainFilePaths(content)) {
 			const resolution = resolvePlainFilePath(reference, filePath, scope, true);
+			if (resolution.candidates.length === 0) {
+				if (changesDirectory) {
+					warnings.push(
+						`${filePath}:${reference.line}: plain token ${reference.raw} does not resolve; left unchanged.`,
+					);
+				}
+				continue;
+			}
 			const currentTarget =
 				resolution.target === null
 					? null
@@ -662,12 +672,8 @@ async function planFiles(
 			});
 			if (!targetMoves && !changesDirectory && !ambiguousMove) continue;
 			if (currentTarget === null) {
-				const reason =
-					resolution.candidates.length > 1
-						? `is ambiguous: ${resolution.candidates.join(", ")}`
-						: "does not resolve";
 				throw new RenameValidationError(
-					`Cannot safely move ${filePath}: plain path ${reference.raw} at line ${reference.line} ${reason}. No files were changed.`,
+					`Cannot safely move ${filePath}: plain path ${reference.raw} at line ${reference.line} is ambiguous: ${resolution.candidates.join(", ")}. No files were changed.`,
 				);
 			}
 			if (content.slice(reference.start, reference.end) !== reference.raw) {
@@ -963,7 +969,8 @@ export async function renameMarkdownFiles(
 ): Promise<RenameMarkdownFilesResult> {
 	const canonicalScope = canonicalExisting(scopeFolder);
 	const plan = planMoves(request, scopeFolder, canonicalScope);
-	const plannedFiles = await planFiles(deps, plan.moved, plan.moves, canonicalScope);
+	const warnings: string[] = [];
+	const plannedFiles = await planFiles(deps, plan.moved, plan.moves, canonicalScope, warnings);
 	const links = plannedFiles.reduce((total, file) => total + file.links, 0);
 	const backups = options.fix
 		? await commitPlan(
@@ -1000,5 +1007,6 @@ export async function renameMarkdownFiles(
 				links: fileLinks,
 			})),
 		backups,
+		warnings,
 	};
 }

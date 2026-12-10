@@ -93,7 +93,7 @@ Boundary: `citationFixer.ts` only rewrites strings; file reads and writes stay i
 
 ### `plain-file-paths.ts` — plain path scanner
 
-The plain path scanner finds paths written as plain text or code. The citation fixer resolves exact files only; rename also resolves directories under the [rename reference contract](../../../../docs/spec/005-interfaces.md#%60jact%20rename%20%3Csource...%3E%20%3Cdestination%3E%60).
+The plain path scanner finds paths written as plain text, excluding inline code and code blocks. The citation fixer resolves exact files only; rename also resolves directories and warns rather than refuses unresolved plain tokens under the [rename reference contract](../../../../docs/spec/005-interfaces.md#%60jact%20rename%20%3Csource...%3E%20%3Cdestination%3E%60).
 
 - **Two callers only.** The citation fixer and the rename planner call it; validation never does.
 - **Exact match.** Resolution uses no file-name search and refuses ambiguous candidates. Directory references with an explicit `./` or `../` base resolve only relative to the note; file references retain both note-folder and scope-root candidates.
