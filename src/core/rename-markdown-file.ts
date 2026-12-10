@@ -711,7 +711,8 @@ async function planFiles(
 					const destination = rewrittenRawPath(link, rawPath, nextTarget, sourceAfterMove) +
 						definition.url.slice(rawPath.length);
 					if (destination === definition.url) continue;
-					const inlineDestination = destination.replace(/[<>()\s"\\]/g, (character) => encodeURIComponent(character));
+					const inlineDestination = destination.replace(/[<>()\s"\\]/g, (character) =>
+						character === "(" ? "%28" : character === ")" ? "%29" : encodeURIComponent(character));
 					edits.push({
 						start: position.start.offset,
 						end: position.end.offset,

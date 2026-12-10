@@ -232,6 +232,35 @@ describe("jact rename CLI", () => {
 		]));
 	});
 
+	it.each([
+		["shared(.md", "shared%28.md", ""],
+		["shared).md", "shared%29.md", ""],
+		["shared().md", "shared%28%29.md", ""],
+		["shared(.md", "shared%28.md", "!"],
+		["shared).md", "shared%29.md", "!"],
+		["shared().md", "shared%28%29.md", "!"],
+	])("Given a protected definition targeting %s When moving an ordinary %s %sreference Then its expanded destination stays valid Markdown", (filename, encodedFilename, imagePrefix) => {
+		// Given
+		mkdirSync(movedDirectory, { recursive: true });
+		mkdirSync(path.dirname(outgoingTarget), { recursive: true });
+		writeFileSync(path.join(path.dirname(outgoingTarget), filename), "# Shared\n");
+		const quoted = `> [shared]: <../reference/${filename}>\n>\n> [Recorded][shared]\n`;
+		const original = `${quoted}\n${imagePrefix}[Live][shared]\n`;
+		writeFileSync(source, original);
+
+		// When
+		const preview = run(["rename", source, movedDirectory, "--scope", workDir, "--json"]);
+		expect(preview.status, preview.stderr).toBe(0);
+		expect(readFileSync(source, "utf8")).toBe(original);
+		const applied = run(["rename", source, movedDirectory, "--scope", workDir, "--json", "--fix"]);
+
+		// Then
+		expect(applied.status, applied.stderr).toBe(0);
+		expect(readFileSync(movedDestination, "utf8")).toBe(
+			`${quoted}\n${imagePrefix}[Live](../../reference/${encodedFilename})\n`,
+		);
+	});
+
 	it("Given quoted and ordinary uses of an unquoted definition When moved Then the shared definition and quote stay unchanged and the ordinary use follows", () => {
 		// Given
 		mkdirSync(movedDirectory, { recursive: true });
